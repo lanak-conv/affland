@@ -2,6 +2,13 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AffLand">
+<link rel="apple-touch-icon" href="assets/icon180.png">
+<meta name="theme-color" content="#000000">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>AffLand — 3D noir game by Conversion Conf</title>
 <meta name="description" content="AffLand: free 3D crime-noir browser game by Conversion Conf. Win the fight in the pub and get a personal discount code for Conversion Conf Warsaw 2027.">
@@ -479,6 +486,9 @@ body.adr canvas#c{filter:saturate(1.35) contrast(1.08)}
   body.touch #prompt{top:auto;bottom:29%;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
   #combo{right:auto;left:5vw;top:46%;text-align:left}
 }
+body.touch #bFull{left:max(10px,env(safe-area-inset-left))!important;right:auto!important;top:max(8px,env(safe-area-inset-top))!important;width:38px!important;height:38px!important;min-height:38px!important;font-size:20px!important;border-radius:50%;background:rgba(0,0,0,.55)}
+body.touch #obj{left:calc(max(10px,env(safe-area-inset-left)) + 46px)}
+#iosFull{margin:10px 0 0;font-size:13px;color:#d8d2c6;background:rgba(191,255,0,.08);border-left:3px solid var(--lime);padding:8px 10px}
 </style>
 </head>
 <body>
@@ -639,6 +649,7 @@ body.adr canvas#c{filter:saturate(1.35) contrast(1.08)}
       </div>
       <div class="bar"><i id="loadBar"></i></div>
       <div id="loadtxt">Загружаю персонажей…</div>
+      <p id="iosFull" class="hide">Чтобы играть на весь экран на iPhone: «Поделиться» ⬆ → «На экран Домой», потом открой AffLand с иконки.</p>
       <div class="row"><button id="play" type="button" disabled>Играть</button><button id="cont" class="ghost" type="button" hidden disabled>Продолжить</button><button id="howBtn" class="ghost" type="button">Как играть</button></div>
     </section>
   </div>

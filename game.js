@@ -917,8 +917,15 @@ let rotDismissed=false;
 function rotCheck(){ const show=TOUCH && !rotDismissed && innerHeight>innerWidth*1.1 && S.phase==='play'; $('#rotate').classList.toggle('hide',!show); }
 $('#rotOk').addEventListener('click',()=>{ rotDismissed=true; rotCheck(); });
 async function goFull(){ try{ const d=document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) await d.requestFullscreen({navigationUI:'hide'}); else if (d.webkitRequestFullscreen) d.webkitRequestFullscreen(); if (screen.orientation&&screen.orientation.lock) await screen.orientation.lock('landscape'); }catch(e){} }
-$('#bFull').addEventListener('click',()=>{ if (document.fullscreenElement) document.exitFullscreen().catch(()=>{}); else goFull(); });
-if (!(document.fullscreenEnabled||document.webkitFullscreenEnabled)) $('#bFull').style.display='none';
+// one corner button: ← in fullscreen / home-screen app (leave = exit fullscreen + pause), ⛶ to go back in
+const STANDALONE=(window.matchMedia&&matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches)||navigator.standalone===true;
+const FS_OK=!!(document.fullscreenEnabled||document.webkitFullscreenEnabled);
+const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+function fsUI(){ const b=$('#bFull'), full=isFull()||STANDALONE; b.textContent=full?'←':'⛶'; b.setAttribute('aria-label',full?'Выйти':'Во весь экран'); b.style.display=(full||FS_OK)?'':'none'; }
+$('#bFull').addEventListener('click',e=>{ e.stopPropagation(); if (isFull()){ (document.exitFullscreen?document.exitFullscreen():document.webkitExitFullscreen&&document.webkitExitFullscreen()); pause(); } else if (STANDALONE) pause(); else goFull(); });
+['fullscreenchange','webkitfullscreenchange'].forEach(ev=>document.addEventListener(ev,()=>{ fsUI(); if (!isFull() && TOUCH && S.phase==='play') pause(); }));
+fsUI();
+if (TOUCH && /iP(hone|od)/.test(navigator.userAgent) && !STANDALONE){ const h=document.getElementById('iosFull'); if (h) h.classList.remove('hide'); }
 // context: which buttons matter right now
 function touchUI(){ if (!TOUCH) return; const tb=$('#tbtn'), fight=F.started&&!F.won;
   tb.classList.toggle('fight',fight); tb.classList.toggle('calm',!fight);
@@ -957,7 +964,7 @@ function updWaypoint(t){ const el=$('#wp'); const tg=SET.marker?wpTarget():null;
     el.style.left=((ex+1)/2*100)+'%'; el.style.top=((1-ey)/2*100)+'%'; el.style.setProperty('--a',(Math.atan2(ex,ey)*180/Math.PI)+'deg'); } }
 // ---------------- pause / settings ----------------
 function pause(){ if (S.phase!=='play' || S.paused || S.board) return; S.paused=true; $('#pause').classList.remove('hide'); syncSetUI(); for (const k in keys) keys[k]=false; joy.x=joy.y=0; }
-function resume(){ if (!S.paused) return; S.paused=false; $('#pause').classList.add('hide'); clock.getDelta(); canvas.focus(); }
+function resume(){ if (!S.paused) return; if (TOUCH && !isFull() && !STANDALONE && FS_OK) goFull(); S.paused=false; $('#pause').classList.add('hide'); clock.getDelta(); canvas.focus(); }
 function syncSetUI(){ $('#sMusic').value=SET.music; $('#sSfx').value=SET.sfx; $('#sSens').value=SET.sens; $('#sQual').value=SET.quality; $('#sMark').checked=SET.marker; }
 $('#sMusic').addEventListener('input',e=>{ SET.music=+e.target.value; saveSet(); });
 $('#sSfx').addEventListener('input',e=>{ SET.sfx=+e.target.value; saveSet(); });
