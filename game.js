@@ -2094,7 +2094,10 @@ function playerAttackPose(){
   const gOn=F.started&&!F.won&&foe&&F.hp>0;   // hands stay at the chin through a dodge too (a boxer's slip, not arms flung out)
   pB.g=(pB.g||0)+((gOn?1:0)-(pB.g||0))*0.14; const g=pB.g*(1-KICK.w);
   // heroine v2: her idle clip cocks the wrists back (palm out, fingers up) — in a fight, a strike or with the gun keep the wrist straight as in the bind pose
-  if (HERO2 && player.userData.restQ){ const wq=Math.min(1,Math.max(g,(F.atk>0&&F.atkKind!=='kick')?1:0,GUN.k||0)); if (wq>0.01) for (const hb of [pB.hand,pB.lhand]) if (hb && player.userData.restQ[hb.name]) hb.quaternion.slerp(player.userData.restQ[hb.name],wq); }
+  if (HERO2 && player.userData.restQ){ const RQ=player.userData.restQ, WQ=+((location.search.match(/[?&]wq=([\d.]+)/)||[])[1]||0.85), SQ=+((location.search.match(/[?&]sq=([\d.]+)/)||[])[1]||0.5);
+    const wq=Math.min(1,Math.max(WQ,g,(F.atk>0&&F.atkKind!=='kick')?1:0,GUN.k||0)); for (const hb of [pB.hand,pB.lhand]) if (hb && RQ[hb.name]) hb.quaternion.slerp(RQ[hb.name],wq);   // wrists in line with the forearm at all times
+    if (!pB.sp) pB.sp=['Spine','Spine01','neck'].map(n=>findBone(player,new RegExp('^'+n+'$'))).filter(Boolean);
+    if (F.dodge<=0 && F.kb<=0 && !(F.atk>0&&F.atkKind==='kick')) for (const sb of pB.sp) if (RQ[sb.name]) sb.quaternion.slerp(RQ[sb.name],SQ*(1-0.5*g)); }   // back a little straighter: the clips slouch her
   // the idle clip swings her hips/shoulders ±40–80° around the vertical; square the torso to her facing (fully in a fight, mostly at rest)
   if (!pB.lsh){ pB.lsh=findBone(player,/^LeftArm$/); pB.rsh=findBone(player,/^RightArm$/); pB.low=findBone(player,/^Spine02$/); }
   { const iw=anim.p&&anim.p.idle?anim.p.idle.getEffectiveWeight():0, kq=Math.max(g,0.75*iw);
