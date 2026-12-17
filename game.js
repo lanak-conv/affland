@@ -1657,7 +1657,8 @@ function djLive(m,t,dt){
 // ---------- fight state ----------
 const F = { adr:0, adrT:0, kz:0, kickZone:'chest', blockTold:false, wave:1, ambush:false, ambT:0, combo:-1, comboWin:0, queued:0, chain:0, slowT:0, slowTs:1, fin:0, finP:new V3(), finT:new V3(), kb:0, kbDir:new V3(), dodge:0, dodgeCd:0, dodgeDir:new V3(), hint:false, firstDodge:false, hp:100, atk:0, atkKind:'', hitDone:false, stun:0, hurt:0, shake:0, bottle:false, started:false, won:false, warned:false, gate:[] };
 const thugs = [];
-function thug(key,name,x,z,hp,dmg){ const root=new THREE.Group(); root.position.set(x,0,z); root.rotation.y=Math.PI*0.95; scene.add(root);
+const THUG_HP=1.25;   // Lana 17.12: «драку с охраной на 25% труднее» — every guard takes a quarter more hits
+function thug(key,name,x,z,hp,dmg){ hp*=THUG_HP; const root=new THREE.Group(); root.position.set(x,0,z); root.rotation.y=Math.PI*0.95; scene.add(root);
   const h={key,name,root,home:new V3(x,0,z),hp,maxHp:hp,dmg,st:'guard',cd:rnd(0.6,1.4),t:0,hitAt:0,dealt:false,m:null}; thugs.push(h); return h; }
 thug('joe','Бруно',7.3,-3.35,9,15); thug('david','Сальваторе',9.1,-3.6,8,12);
 // wave 2: reinforcements run out of the WC corridor when the first two drop; wave 3: the rat's crew ambush her at the front door after the board
@@ -1789,6 +1790,35 @@ function resolvePlayerHit(){
     else { best.t=hook||counter?-0.35:0; setThugAnim(best, hook||counter?'headhit':(Math.random()<0.55?'headhit':'stomachhit'),0.08); best.cd=rnd(0.9,1.6)+(hook||counter?0.6:0); } }
   hpUI();
 }
+// ---------- bodies ----------
+// Lana 17.12: «охранники после битвы должны натурально лежать, а потом их утаскивают в туалет или они исчезают».
+// 1) the knockout clip (another rig's hip height) leaves the body hovering ~10 cm: once it ends, lower the root until the lowest bone rests on the floor.
+// 2) a body is carried off the moment the camera looks away (after 6 s), leaving a smeared blood trail toward the WC corridor;
+//    if she keeps staring at it, it fades out after 25 s, like in other games.
+const BODY_BONES=[[/mixamorigHips$/,0.13],[/mixamorigSpine2$/,0.12],[/mixamorigHead$/,0.09],[/mixamorigLeftLeg$/,0.07],[/mixamorigRightLeg$/,0.07],[/mixamorigLeftFoot$/,0.06],[/mixamorigRightFoot$/,0.06],[/mixamorigLeftHand$/,0.04],[/mixamorigRightHand$/,0.04]];
+const WC_DOOR=new V3(5.75,0,-4.6), _frus=new THREE.Frustum(), _pm=new THREE.Matrix4(), _bs=new THREE.Sphere();
+function bodyReset(h){ h.root.position.y=0; h.sunk=false; h.gone=false; h.fade=0; if (h.fadeMats){ h.fadeMats.forEach(([o,m])=>{ o.material=m; }); h.fadeMats=null; } }
+function bodyTick(h,dt){ const m=h.m, a=m&&m.acts.knockout; if (!a) return;
+  const done=a.time>=a.getClip().duration-0.02 || !a.isRunning();
+  if (done && !h.sunk){   // settle: measure once, ease down over ~0.25 s
+    if (!h.bb){ h.bb=BODY_BONES.map(([re,r])=>[findBone(m.sc,re),r]).filter(b=>b[0]); }
+    if (h.sinkTo===undefined){ m.sc.updateMatrixWorld(true); let lift=99; for (const [b,r] of h.bb){ lift=Math.min(lift,b.getWorldPosition(tmpV).y-r); } h.sinkTo=-THREE.MathUtils.clamp(lift,0,0.3); }
+    h.root.position.y=Math.max(h.sinkTo,h.root.position.y-dt*0.5); if (h.root.position.y<=h.sinkTo+1e-4){ h.sunk=true; h.sinkTo=undefined; } }
+  if (h.t<6 || F.fin>0 || h.gone) return;
+  const hp=h.bb&&h.bb[0]?h.bb[0][0].getWorldPosition(new V3()):h.root.position.clone();
+  camera.updateMatrixWorld(); _pm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse); _frus.setFromProjectionMatrix(_pm);
+  const seen=_frus.intersectsSphere(_bs.set(hp,1.1)) && hp.distanceTo(camera.position)<26;
+  if (!seen && !h.fade){ dragTrail(hp); bodyGone(h); return; }
+  if (seen && h.t>25 && !h.fade) h.fade=0.0001;
+  if (h.fade){ if (!h.fadeMats){ h.fadeMats=[]; m.sc.traverse(o=>{ if (o.isMesh && o.material){ const om=o.material; h.fadeMats.push([o,om]); o.material=Array.isArray(om)?om.map(x=>{ const c=x.clone(); c.transparent=true; c.depthWrite=false; return c; }):Object.assign(om.clone(),{transparent:true,depthWrite:false}); } }); }
+    h.fade=Math.min(1,h.fade+dt/1.6); const op=1-h.fade; for (const [o] of h.fadeMats){ (Array.isArray(o.material)?o.material:[o.material]).forEach(x=>{ x.opacity=op; }); }
+    h.root.position.y=(h.sunkY??(h.sunkY=h.root.position.y))-h.fade*0.06;
+    if (h.fade>=1) bodyGone(h); } }
+function bodyGone(h){ h.gone=true; h.root.visible=false; h.root.position.y=0; h.sunkY=undefined; if (h.fadeMats){ h.fadeMats.forEach(([o,m])=>{ o.material=m; }); h.fadeMats=null; } h.fade=0; }
+// someone dragged him to the toilets: a smeared streak from where he lay toward the WC corridor, thinning out
+function dragTrail(from){ const dx=WC_DOOR.x-from.x, dz=WC_DOOR.z-from.z, L=Math.hypot(dx,dz); if (L<0.5) return; const ang=Math.atan2(dx,dz), n=Math.min(14,Math.ceil(Math.min(L,4.5)/0.32));
+  for (let i=0;i<n;i++){ const k=i/n, x=from.x+dx/L*i*0.32+rnd(-0.05,0.05), z=from.z+dz/L*i*0.32+rnd(-0.05,0.05); splat(x,z,0.06*(1-k*0.6));
+    const dc=BLOOD.decals[BLOOD.decals.length-1]; dc.scale.set(0.05*(1-k*0.6)+0.02,0.17*(1-k*0.4),1); dc.rotation.z=ang+rnd(-0.12,0.12); dc.grow=0; } }
 function winFight(){ F.won=true; setTimeout(saveGame,50); playS('m_win',0.8); F.gate.forEach(c=>c.off=true); $('#hp').style.opacity=0; $('#ehp').style.opacity=0; F.hp=100;
   toast('Путь к Риддику открыт','Риддик видел всё. Он поднимается.'); updObj(); setTimeout(()=>{ DON.goal=0; },600); }
 // pick the facing so the backward knockout fall lands on open floor (the clip drops the body ~1.7 m behind the hips)
@@ -1803,11 +1833,11 @@ function safeFall(h){ const p=h.root.position, ry0=h.root.rotation.y; let best=r
     free-=Math.abs(o)*0.15;   // prefer the natural direction of the blow
     if (free>bs){ bs=free; best=ry; } }
   h.root.rotation.y=best; const [fx,fz]=at(best,1.3), [ex,ez]=at(best,2.0); h.fallX=fx; h.fallZ=fz; h.fallA=[p.x,p.z,ex,ez]; }
-function spawnWave(w){ const L=thugs.filter(h=>h.wave===w); L.forEach((h,i)=>{ h.root.visible=true; h.hp=h.maxHp; h.st='fight'; h.cd=rnd(1.0,1.6); h.open=0; h.path=null; h.pt=0;
+function spawnWave(w){ const L=thugs.filter(h=>h.wave===w); L.forEach((h,i)=>{ bodyReset(h); h.root.visible=true; h.hp=h.maxHp; h.st='fight'; h.cd=rnd(1.0,1.6); h.open=0; h.path=null; h.pt=0;
     h.root.position.copy(h.from).add(h.from.z<-4&&h.from.x>5&&h.from.x<6.2?new V3(0,0,-0.85*i):new V3((i-(L.length-1)/2)*0.75,0,0)); collide(h.root.position,0.3); setThugAnim(h,'walk',0.1); });
   sfx('heavy'); playS('sfx_alert',0.6); hpUI(); }
 function startAmbush(){ if (F.ambush || XS.amb) return; F.ambush=true; F.won=false; F.started=true; F.hp=100; F.wave=3;
-  thugs.filter(h=>h.wave===3).forEach(h=>{ h.root.visible=true; h.hp=h.maxHp; h.st='guard'; h.root.position.copy(h.home); setThugAnim(h,'idle',0.1); });
+  thugs.filter(h=>h.wave===3).forEach(h=>{ bodyReset(h); h.root.visible=true; h.hp=h.maxHp; h.st='guard'; h.root.position.copy(h.home); setThugAnim(h,'idle',0.1); });
   say([{who:'thug',t:'Эй, сыщица. Крыса передаёт привет.'},{who:'thug',t:'Ты слишком много раскопала. Риддик тебя не дождётся.'},{who:'me',t:'Трое на одну? Лестно.'}],()=>{
     spawnWave(3); $('#hp').style.opacity=1; hpUI(); toast('Засада у выхода',(TOUCH?'Трое людей крысы. «Ногой» пробивает блок, «Уклон» — отскок, адреналин копится от ударов.':'Трое людей крысы. Ногой — R, уклон — пробел, адреналин копится от ударов.')); toastTimer=5; updObj(); }); }
 function endAmbush(){ F.ambush=false; F.won=true; F.started=false; XS.amb=true; saveXS(); F.hp=100; playS('m_win',0.8); $('#hp').style.opacity=0; $('#ehp').style.opacity=0;
@@ -1868,7 +1898,7 @@ function updFight(dt,t){
     const p=h.root.position, dx=player.position.x-p.x, dz=player.position.z-p.z, d=Math.hypot(dx,dz);
     const face=(k)=>{ let a=Math.atan2(dx,dz)-h.root.rotation.y; a=Math.atan2(Math.sin(a),Math.cos(a)); h.root.rotation.y+=a*Math.min(1,dt*k); };
     if (h.drip>0 && h.st!=='down'){ h.drip-=dt; if (Math.random()<dt*7){ const q=p.clone(); q.y=1.5; bleed(q,new V3(0,-1,0),2,0.2); } }
-    if (h.st==='down') continue;
+    if (h.st==='down'){ if (h.root.visible) bodyTick(h,dt); continue; }
     if (h.st==='guard'){ face(1.5); guardPose(h,m); continue; }
     if (h.st==='hit'){ if (h.bend>0){ h.bend-=dt; const k=Math.min(1,h.bend*1.5); if (!h.gb) guardPose(h,m); const B=h.gb; if (B&&B.sp){ const ry=h.root.rotation.y, sd=new V3(Math.cos(ry),0,-Math.sin(ry)); rotWorld(B.sp,sd,0.55*k); rotWorld(B.sp1,sd,0.35*k); } }
       if (h.t>0.75){ h.st='fight'; h.bend=0; setThugAnim(h,'idle',0.2); } continue; }
