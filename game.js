@@ -1285,7 +1285,8 @@ function loop(){
   requestAnimationFrame(loop);
   if (S.paused){ clock.getDelta(); mixMusic(); composer.render(); return; }
   const raw=Math.min(clock.getDelta(),0.05), t=clock.elapsedTime; RAW=raw;
-  if (F.slowT>0) F.slowT-=raw; if (F.fin>0) F.fin-=raw;
+  if (F.slowT>0) F.slowT-=raw; else if (F.slow2T>0){ F.slowT=F.slow2T; F.slowTs=F.slow2Ts; F.slow2T=0; } if (F.fin>0) F.fin-=raw; else if (CINE.on && !GUN.cine) cineEnd();
+  if (GUN.cineT>0){ GUN.cineT-=raw; if (GUN.cineT<=0 && GUN.cine===GUN.cineG){ GUN.cine=GUN.cinePrev; if (F.fin<=0) cineBars(false); } }
   const dt=raw*(F.slowT>0?F.slowTs:1)*(window.__slow??1);
   // ambient life
   updWaitress(dt); updBouncer(dt,t); updCoin(dt); if (player) updHack(dt); for (const n of npcs) animNpc(n,t,dt); updFight(dt,t); separate();
@@ -1302,7 +1303,7 @@ function loop(){
   if (S.phase==='play' && player) updPlayer(dt,t);
   else if (S.phase==='title'){ camera.position.set(Math.sin(t*0.08)*2+1,2.2,6.5); camera.lookAt(2,1.2,-3); }
   if (pMixer) pMixer.update(dt);
-  if (player){ playerAttackPose(dt); gunPose(); }   // the pistol aim goes on top of everything else
+  if (player){ playerAttackPose(dt); gunPose(); updHeroShadow(); }   // the pistol aim goes on top of everything else
   { const bigOn=$('#bigT').classList.contains('on'), te=$('#toast');   // Lana 17.12: on the phone the headline, toast and tip were printed on top of each other
     if (toastTimer>0){ if (bigOn){ te.style.opacity=0; } else { te.style.opacity=1; toastTimer-=dt; if (toastTimer<=0) te.style.opacity=0; } } }
   if (S.dlg && S.dlg.k<S.dlg.full.length){ typeT+=dt*48; const k=Math.min(S.dlg.full.length,Math.floor(typeT)); if (k!==S.dlg.k){ S.dlg.k=k; $('#dTxt').textContent=S.dlg.full.slice(0,k); if (k===S.dlg.full.length) showOpts(); } }
@@ -1438,7 +1439,7 @@ function updPlayer(dt,t){
   else { camP.x=THREE.MathUtils.clamp(camP.x,-11.7,11.7); camP.z=THREE.MathUtils.clamp(camP.z,-7.7,7.7); camP.y=Math.min(camP.y,3.9); }
   camP.y=Math.max(camP.y,0.4);
   if (GUN.cine){ camP.copy(GUN.cine.p); camT.copy(GUN.cine.t); camera.position.lerp(camP,Math.min(1,dt*(GUN.cine.k||4))); }
-  else if (F.fin>0){ camP.copy(F.finP); camT.copy(F.finT); camera.position.lerp(camP,Math.min(1,RAW*6)); }
+  else if (F.fin>0){ camP.copy(F.finP); camT.copy(F.finT); if (F.finCut){ camera.position.copy(camP); F.finCut=false; } else camera.position.lerp(camP,Math.min(1,RAW*(F.finK||6))); }
   else { const ds=dlgFocus(dt); if (ds){ camP.copy(ds.p); camT.copy(ds.t); camera.position.lerp(camP,Math.min(1,dt*3)); } else camera.position.lerp(camP,Math.min(1,dt*8)); }
   camera.lookAt(camT);
   if (window.__cam){ camera.position.set(...window.__cam.p); camera.lookAt(...window.__cam.l); }   // debug viewpoint for QA
@@ -1780,9 +1781,9 @@ function resolvePlayerHit(){
   const kbk=kick?(zone==='chest'?0.95:(zone==='face'?0.5:0.15)):(PU?Math.max(PU.kb,counter?0.45:0):(hook||counter?0.45:0.18)); best.root.position.x+=dx/d*kbk; best.root.position.z+=dz/d*kbk; collide(best.root.position,0.3);
   if (best.hp<=0){ best.st='down'; best.t=0; safeFall(best); setThugAnim(best,'knockout',0.1); buzz([20,30,60]); playV('bodyfall',0.9,0.7); bloodPool(best);
     const last=thugs.every(h=>h.st==='down');
-    if (last && !F.ambush && F.wave<2){ F.wave=2; F.slowT=0.45; F.slowTs=0.3; flash(0.25); bigText('НОКАУТ','Из коридора бегут ещё двое',1.4); crowdOoh(1.4); setTimeout(()=>spawnWave(2),1300); }
+    if (last && !F.ambush && F.wave<2){ F.wave=2; F.slowT=0.45; F.slowTs=0.3; flash(0.25); cineKO(best); bigText('НОКАУТ','Из коридора бегут ещё двое',1.4); crowdOoh(1.4); setTimeout(()=>spawnWave(2),1300); }
     else if (last){ finisherCam(best); if (F.ambush){ $('#bigT small')&&($('#bigT small').textContent='Люди крысы лежат'); setTimeout(endAmbush,1900); } else setTimeout(winFight,1900); }
-    else { F.slowT=0.45; F.slowTs=0.3; flash(0.25); bigText('НОКАУТ'); crowdOoh(1.4); } }
+    else { F.slowT=0.45; F.slowTs=0.3; flash(0.25); bigText('НОКАУТ'); crowdOoh(1.4); cineKO(best); } }
   else { best.st='hit';
     if (kick){ best.t=zone==='groin'?-1.5:(zone==='chest'?-0.7:-0.5); setThugAnim(best, zone==='face'?'headhit':'stomachhit',0.06); best.cd=rnd(1.0,1.6)+(zone==='groin'?1.2:0.4); best.bend=zone==='groin'?2.2:0; }
     else { best.t=hook||counter?-0.35:0; setThugAnim(best, hook||counter?'headhit':(Math.random()<0.55?'headhit':'stomachhit'),0.08); best.cd=rnd(0.9,1.6)+(hook||counter?0.6:0); } }
@@ -1909,9 +1910,33 @@ function comboUI(tag){ const el=$('#combo'); if (F.chain<2 && !tag){ el.classLis
   if (F.chain===2 && !F.comboTold){ F.comboTold=true; toast('Серия!',TOUCH?'Жми «Удар» быстро подряд: джеб, кросс, хук, апперкот и локоть на добивание.':'Кликай быстро подряд: джеб, кросс, хук, апперкот и локоть на добивание.'); toastTimer=4; } }
 function flash(a){ const el=$('#flash'); el.style.transition='none'; el.style.opacity=a; requestAnimationFrame(()=>{ el.style.transition='opacity .45s'; el.style.opacity=0; }); }
 function bigText(t,sub='',dur=0.9){ const el=$('#bigT'); el.innerHTML=t+(sub?`<small>${sub}</small>`:''); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(bigText.k); bigText.k=setTimeout(()=>el.classList.remove('on'),dur*1000); }
+// the hall has only two shadow-casting lamps, so away from them she cast none (Lana 17.12): a dim key light rides above her and throws her shadow forward-left
+let heroSh=null;
+function updHeroShadow(){ if (!heroSh){ heroSh=new THREE.SpotLight(0xffe2c0,TOUCH?2.2:2.6,9,0.42,0.85,1.6); heroSh.castShadow=true; const m=TOUCH?512:1024; heroSh.shadow.mapSize.set(m,m); heroSh.shadow.bias=-0.0005; heroSh.shadow.radius=5; heroSh.shadow.camera.near=1; heroSh.shadow.camera.far=8; scene.add(heroSh,heroSh.target); }
+  const p=player.position; heroSh.position.set(p.x+1.2,Math.min(4.2,p.y+4.2),p.z+1.6); heroSh.target.position.set(p.x,p.y,p.z); }
+// ---------- cinematic cuts: freeze-frame on impact, then slow motion from a low side angle, letterbox bars (Lana 17.12 "как в крутых играх") ----------
+const CINE={on:false,el:null,n:0};
+function cineBars(on){ if (!CINE.el){ const d=document.createElement('div'); d.id='cineBars'; d.innerHTML='<i></i><i></i>';
+    const st=document.createElement('style'); st.textContent='#cineBars{position:fixed;inset:0;pointer-events:none;z-index:6}#cineBars i{position:absolute;left:0;right:0;height:0;background:#000;transition:height .18s ease-out}#cineBars i:first-child{top:0}#cineBars i:last-child{bottom:0}#cineBars.on i{height:11vh}body.cine canvas{filter:contrast(1.18) saturate(.55) brightness(1.04)}';
+    document.head.appendChild(st); document.body.appendChild(d); CINE.el=d; }
+  CINE.el.classList.toggle('on',on); document.body.classList.toggle('cine',on); CINE.on=on; }
+function cineEnd(){ cineBars(false); }
+function cineInside(v){ return (Math.abs(v.x)<11.4&&Math.abs(v.z)<7.6) || (v.x>-11.5&&v.x<-4.8&&v.z>-12.0&&v.z<-8.3) || (v.x>-3.6&&v.x<2.6&&v.z>-12.0&&v.z<-8.3); }   // main hall, poker room, office
+// a side angle on the line between two points, low and close; picks the side that stays inside the room
+function cineAngle(a,b,dist,h,tY){ const mid=new V3((a.x+b.x)/2,0,(a.z+b.z)/2), ax=new V3(b.z-a.z,0,-(b.x-a.x)); if (ax.lengthSq()<1e-6) ax.set(1,0,0); ax.normalize();
+  const fw=new V3(b.x-a.x,0,b.z-a.z).normalize(); let best=null;
+  for (const sg of (CINE.n++%2?[1,-1]:[-1,1])){ for (const k of [1,0.75,0.55]){ const p=mid.clone().addScaledVector(ax,sg*dist*k).addScaledVector(fw,-0.35*k); p.y=h; if (cineInside(p)){ best=p; break; } } if (best) break; }
+  if (!best){ const sd=new V3(fw.z,0,-fw.x); best=new V3(a.x,h+0.25,a.z).addScaledVector(fw,-1.25).addScaledVector(sd,0.45); }   // no room at the side: over her shoulder
+  return {p:best,t:new V3(mid.x*0.5+b.x*0.5,tY,mid.z*0.5+b.z*0.5)}; }
+function cineKO(h){ if (RM||!player||F.fin>0) return; const c=cineAngle(player.position,h.root.position,2.1,0.95,0.95); if (!c) return;
+  F.finP.copy(c.p); F.finT.copy(c.t); F.fin=1.25; F.finCut=true; F.finK=1.2;
+  F.slowT=0.16; F.slowTs=0.015; F.slow2T=0.9; F.slow2Ts=0.22; F.shake=Math.max(F.shake,0.5); cineBars(true); }
+function cineGun(n){ if (RM||!n||!player) return; const prev=GUN.cine, v=n.root.position, c=cineAngle(player.position,v,1.7,1.35,1.15); if (!c) return;
+  const g=GUN.cine={p:c.p,t:c.t,k:60}; F.slowT=0.12; F.slowTs=0.02; F.slow2T=0.5; F.slow2Ts=0.25; cineBars(true);
+  GUN.cineT=0.75; GUN.cineG=g; GUN.cinePrev=prev; }
 function finisherCam(h){ const p=h.root.position, q=player.position, mid=new V3((p.x+q.x)/2,0,(p.z+q.z)/2);
   const ax=new V3(p.z-q.z,0,-(p.x-q.x)).normalize(); F.finP.set(mid.x+ax.x*2.0,1.55,mid.z+ax.z*2.0); F.finT.set(mid.x*0.4+p.x*0.6,0.65,mid.z*0.4+p.z*0.6);
-  F.fin=RM?0:1.7; F.slowT=1.3; F.slowTs=0.22; F.shake=1; flash(0.5); bigText('НОКАУТ','Путь к Риддику открыт',1.6); crowdOoh(2.2); }
+  F.fin=RM?0:1.7; F.finCut=!RM; F.finK=1.5; F.slowT=0.14; F.slowTs=0.015; F.slow2T=1.15; F.slow2Ts=0.22; F.shake=1; flash(0.5); if (!RM) cineBars(true); bigText('НОКАУТ','Путь к Риддику открыт',1.6); crowdOoh(2.2); }
 function crowdOoh(v){ if (!AC||muted) return; if (playV(v>1.2?'gasp':'ooh',Math.min(0.9,0.3+v*0.25))) return; return; noise(0.5+v*0.35,700,0.05*v); noise(0.35+v*0.2,1500,0.035*v); }
 // guests near the brawl stop, turn to watch and back off
 const FIGHT_C=new V3(8.0,0,-3.0);
@@ -2050,7 +2075,7 @@ function pokerShootout(){
   const head=n=>{ const h=n.mx&&n.mx.head; return h?h.getWorldPosition(new V3()).add(new V3(0,-0.12,0)):n.root.position.clone().add(new V3(0,1.1,0)); };
   let t=0; const at=(dt,fn)=>{ t+=dt; setTimeout(fn,t); };
   at(300,()=>{ GUN.aim=head(vs[0]); GUN.goal=1; playV('whoosh',0.5); });                       // the pistol comes out from under the skirt
-  vs.forEach((n,i)=>{ at(i?520:700,()=>{ GUN.aim=head(n); }); at(220,()=>{ gunShot(); pkKill(n); }); });
+  vs.forEach((n,i)=>{ at(i?520:700,()=>{ GUN.aim=head(n); }); at(220,()=>{ gunShot(); cineGun(n); pkKill(n); }); });
   at(900,()=>{ GUN.goal=0; });
   at(500,()=>{ COUPON.show(); GUN.cine={p:new V3(PK_T.x+0.9,1.45,PK_T.z+0.8), t:new V3(PK_T.x,0.85,PK_T.z), k:3}; });
   at(1700,()=>{ COUPON.take(); sfx('coin'); bigText('ЗОЛОТОЙ КУПОН',`−5% на Conversion Conf Warsaw 2027 · ${PROMO}`,2.4); respect(2500,'ЗОЛОТОЙ КУПОН'); XS.shot=true; XS.promo=true; saveXS(); });
@@ -2097,7 +2122,13 @@ function playerAttackPose(){
   if (HERO2 && player.userData.restQ){ const RQ=player.userData.restQ, WQ=+((location.search.match(/[?&]wq=([\d.]+)/)||[])[1]||0.85), SQ=+((location.search.match(/[?&]sq=([\d.]+)/)||[])[1]||0.5);
     const wq=Math.min(1,Math.max(WQ,g,(F.atk>0&&F.atkKind!=='kick')?1:0,GUN.k||0)); for (const hb of [pB.hand,pB.lhand]) if (hb && RQ[hb.name]) hb.quaternion.slerp(RQ[hb.name],wq);   // wrists in line with the forearm at all times
     if (!pB.sp) pB.sp=['Spine','Spine01','neck'].map(n=>findBone(player,new RegExp('^'+n+'$'))).filter(Boolean);
-    if (F.dodge<=0 && F.kb<=0 && !(F.atk>0&&F.atkKind==='kick')) for (const sb of pB.sp) if (RQ[sb.name]) sb.quaternion.slerp(RQ[sb.name],SQ*(1-0.5*g)); }   // back a little straighter: the clips slouch her
+    if (F.dodge<=0 && F.kb<=0 && !(F.atk>0&&F.atkKind==='kick')) for (const sb of pB.sp) if (RQ[sb.name]) sb.quaternion.slerp(RQ[sb.name],SQ*(1-0.5*g));
+    // relaxed arms: turn each hand about its own axis so the palm (−X of the hand bone) faces the thigh, not forward (Lana 17.12: the fist read as a claw)
+    const tw=(1-g)*(1-(GUN.k||0))*(F.atk>0?0:1)*(F.dodge>0?0:1);
+    if (tw>0.02 && pB.hips){ const hipW=pB.hips.getWorldPosition(new V3()); for (const hb of [pB.hand,pB.lhand]){ if (!hb) continue; hb.updateWorldMatrix(true,false);
+        const wq=hb.getWorldQuaternion(new THREE.Quaternion()), ay=new V3(0,1,0).applyQuaternion(wq), palm=new V3(-1,0,0).applyQuaternion(wq), hp=hb.getWorldPosition(new V3());
+        const d=hipW.sub(hp); d.y=0; d.addScaledVector(ay,-d.dot(ay)); if (d.lengthSq()<1e-6){ hipW.copy(pB.hips.getWorldPosition(new V3())); continue; } d.normalize();
+        const a=Math.atan2(new V3().crossVectors(palm,d).dot(ay),palm.dot(d)); hb.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),a*tw*0.9)); hipW.copy(pB.hips.getWorldPosition(new V3())); } } }   // back a little straighter: the clips slouch her
   // the idle clip swings her hips/shoulders ±40–80° around the vertical; square the torso to her facing (fully in a fight, mostly at rest)
   if (!pB.lsh){ pB.lsh=findBone(player,/^LeftArm$/); pB.rsh=findBone(player,/^RightArm$/); pB.low=findBone(player,/^Spine02$/); }
   { const iw=anim.p&&anim.p.idle?anim.p.idle.getEffectiveWeight():0, kq=Math.max(g,0.75*iw);
