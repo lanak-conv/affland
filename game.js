@@ -587,6 +587,22 @@ function cleanClip(clip,borrowed){
     return true; });
   return c;
 }
+// heroine v2 has open flat hands and no finger bones: curl the fingers into a loose fist in bind space, once at load.
+// Hand bone: +Y to the fingertips, palm on the sign*X side. Verts past the knuckle line wrap along an arc toward the palm.
+function makeFists(sm,sign,amt){ const sk=sm.skeleton, g=sm.geometry, P=g.attributes.position, N=g.attributes.normal, SI=g.attributes.skinIndex, SW=g.attributes.skinWeight;
+  const v=new THREE.Vector3(), n=new THREE.Vector3(), q=new THREE.Quaternion(), Z=new THREE.Vector3(0,0,1); let moved=0;
+  for (const [nm,sg] of [['LeftHand',sign.L],['RightHand',sign.R]]){ const bi=sk.bones.findIndex(b=>b.name===nm); if (bi<0) continue;
+    const inv=sk.boneInverses[bi], bind=inv.clone().invert(), rotB=new THREE.Quaternion().setFromRotationMatrix(bind), rotI=rotB.clone().invert();
+    let ymax=0; const idx=[];
+    for (let i=0;i<P.count;i++){ const ids=[SI.getX(i),SI.getY(i),SI.getZ(i),SI.getW(i)], ws=[SW.getX(i),SW.getY(i),SW.getZ(i),SW.getW(i)]; let w=0; for (let j=0;j<4;j++) if (ids[j]===bi) w+=ws[j]; if (w<0.6) continue;
+      v.fromBufferAttribute(P,i).applyMatrix4(inv); idx.push(i); if (v.y>ymax) ymax=v.y; }
+    const yK=ymax*0.5, L=ymax-yK, r=L/(Math.PI*0.85*amt);
+    for (const i of idx){ v.fromBufferAttribute(P,i).applyMatrix4(inv); const d=v.y-yK; if (d<=0) continue;
+      const phi=d/r, x=v.x*sg, rr=r+x;   // palm side is −x after the sign flip
+      v.x=sg*(-r+rr*Math.cos(phi)); v.y=yK+rr*Math.sin(phi); v.applyMatrix4(bind); P.setXYZ(i,v.x,v.y,v.z);
+      if (N){ n.fromBufferAttribute(N,i).applyQuaternion(rotI); q.setFromAxisAngle(Z,phi*sg); n.applyQuaternion(q).applyQuaternion(rotB); N.setXYZ(i,n.x,n.y,n.z); }
+      moved++; } }
+  P.needsUpdate=true; if (N) N.needsUpdate=true; g.computeBoundingSphere(); return moved; }
 function restMap(root){ const m={}; root.traverse(o=>{ if(o.isBone) m[o.name]=o.quaternion.clone(); }); return m; }
 // retarget a clip between Meshy rigs with the same bone names but different rest rotations
 function retarget(clip,restS,restT,mode){
@@ -2077,6 +2093,8 @@ function playerAttackPose(){
   const foe=thugs.some(h=>h.st!=='down'&&h.root.position.distanceTo(player.position)<5);
   const gOn=F.started&&!F.won&&foe&&F.hp>0;   // hands stay at the chin through a dodge too (a boxer's slip, not arms flung out)
   pB.g=(pB.g||0)+((gOn?1:0)-(pB.g||0))*0.14; const g=pB.g*(1-KICK.w);
+  // heroine v2: her idle clip cocks the wrists back (palm out, fingers up) — in a fight, a strike or with the gun keep the wrist straight as in the bind pose
+  if (HERO2 && player.userData.restQ){ const wq=Math.min(1,Math.max(g,(F.atk>0&&F.atkKind!=='kick')?1:0,GUN.k||0)); if (wq>0.01) for (const hb of [pB.hand,pB.lhand]) if (hb && player.userData.restQ[hb.name]) hb.quaternion.slerp(player.userData.restQ[hb.name],wq); }
   // the idle clip swings her hips/shoulders ±40–80° around the vertical; square the torso to her facing (fully in a fight, mostly at rest)
   if (!pB.lsh){ pB.lsh=findBone(player,/^LeftArm$/); pB.rsh=findBone(player,/^RightArm$/); pB.low=findBone(player,/^Spine02$/); }
   { const iw=anim.p&&anim.p.idle?anim.p.idle.getEffectiveWeight():0, kq=Math.max(g,0.75*iw);
@@ -3269,8 +3287,10 @@ $('#play').addEventListener('click',()=>{ gateOpen(()=>shotIntro(()=>{ clearSave
 $('#again').addEventListener('click',()=>location.reload());
 
 // ---------------- load characters ----------------
+// Lana 17.12: heroine remade from an A-pose ref (arms clear of the body), so the old jacket patches are off for her; ?hero=1 = old model
+const HERO2=(location.search.match(/[?&]hero=(\d)/)||[])[1]!=='1';
 const ASSET = {
-  player:{glb:'assets/mascot.glb', h:1.7, clips:{walk:'assets/a_walk.json', idle:'assets/a_m_idle.json', sneak:'assets/a_m_sneak.json', kickC:'assets/a_kick_chest.json', kickF:'assets/a_kick_face.json'}},
+  player:{glb:HERO2?'assets/mascot_v2.glb':'assets/mascot.glb', h:1.7, clips:HERO2?{walk:'assets/h2_walk.json', idle:'assets/h2_idle.json', sneak:'assets/h2_sneak.json', kickC:'assets/h2_kickC.json', kickF:'assets/h2_kickF.json'}:{walk:'assets/a_walk.json', idle:'assets/a_m_idle.json', sneak:'assets/a_m_sneak.json', kickC:'assets/a_kick_chest.json', kickF:'assets/a_kick_face.json'}},
   don:{glb:'assets/riddick.glb', h:1.9, clips:{}},
 };
 async function loadClip(url){
@@ -3280,16 +3300,17 @@ async function loadClip(url){
     return {clip:new THREE.AnimationClip(j.name,-1,tracks), rest}; }catch(e){ return null; }
 }
 // clip from another rig of the same mesh/skeleton: fix rest differences, keep hips height, drop root motion
-function bindClip(c,restT){ if(!c) return null; return retarget(cleanClip(c.clip,false),c.rest,restT,1); }
+const RTM=+((location.search.match(/[?&]rt=(\d)/)||[])[1]||1);   // QA: retarget mode for the heroine's old clips (2 = raw)
+function bindClip(c,restT){ if(!c) return null; const cc=cleanClip(c.clip,false); return RTM===2?cc:retarget(cc,c.rest,restT,RTM); }
 const anim = {p:{}, r:{}};
 let donTalk=0;
 async function loadAll(){
   // published build: GLBs live as artifact assets, their urls in assets/models.json
-  try{ const r=await fetch('assets/models.json'); if(r.ok){ const m=await r.json(); Object.assign(AMAP,m); if(m.player) ASSET.player.glb=m.player; if(m.don) ASSET.don.glb=m.don; } }catch(e){}
+  try{ const r=await fetch('assets/models.json'); if(r.ok){ const m=await r.json(); Object.assign(AMAP,m); if(m.player && !HERO2) ASSET.player.glb=m.player; if(m.player2 && HERO2) ASSET.player.glb=m.player2; if(m.don) ASSET.don.glb=m.don; } }catch(e){}
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches && S.phase!=='play'){ const tb=$('#titleBg'); tb.src=U('cutscenes/title_loop.mp4'); tb.play().catch(()=>{}); }
   const [gm,gr]=await Promise.all([loadGLB(ASSET.player.glb,'a'), loadGLB(ASSET.don.glb,'b')]);
   const cl={}; await Promise.all(Object.entries({...Object.fromEntries(Object.entries(ASSET.player.clips).map(([k,v])=>['p_'+k,v])),...Object.fromEntries(Object.entries(ASSET.don.clips).map(([k,v])=>['r_'+k,v]))}).map(async([k,u])=>{ cl[k]=await loadClip(u); }));
-  player=prepModel(gm,ASSET.player.h); player.position.set(0,0,6.6); player.rotation.y=Math.PI; scene.add(player); fixArmWeights(player); fixHandSkin(player);
+  player=prepModel(gm,ASSET.player.h); player.position.set(0,0,6.6); player.rotation.y=Math.PI; scene.add(player); if (!HERO2){ fixArmWeights(player); fixHandSkin(player); } else { const fs=(location.search.match(/[?&]fist=(-?\d)(-?\d)/)||[]); const L=fs[1]?+fs[1]:1, R=fs[2]?+fs[2]:1; const amt=+((location.search.match(/[?&]fa=([\d.]+)/)||[])[1]||1); if (!/[?&]fist=0/.test(location.search)) player.traverse(o=>{ if(o.isSkinnedMesh) window.__fist=makeFists(o,{L,R},amt); }); }
   riddick=prepModel(gr,ASSET.don.h); riddick.position.copy(DON.seat); riddick.rotation.y=0; scene.add(riddick);
   riddickProxy=riddick.position;
   rHead=findBone(riddick,/^head$/i); rNeck=findBone(riddick,/neck/i);
@@ -3301,8 +3322,8 @@ async function loadAll(){
       { vec3 c=diffuseColor.rgb; float l=dot(c,vec3(0.299,0.587,0.114)); float pink=smoothstep(0.03,0.12,c.r-c.b)*smoothstep(0.12,0.3,l);
         diffuseColor.rgb=mix(c, c*vec3(0.62,0.47,0.38), pink); }`); };
     o.material.needsUpdate=true; } });
-  const restR=restMap(riddick), restP=restMap(player);
-  player.traverse(o=>{ if (o.isSkinnedMesh){ fixJacketSkin(o); window.__farFix=fixFarArmSkin(o); const CUT=(location.search.match(/[?&]cut=(\d)/)||[])[1]; if (CUT!=='0'&&CUT!=='2') window.__webFix=cutArmWebs(o); if (CUT==='3') window.__stretchFix=cutStretchWebs(o); else if (CUT!=='0') window.__liveWebs=liveStretchWebs(o);   /* Lana 17.12: with relaxed arms the stretch-cut tore holes between sleeve and hem, so it is off by default */ } });   // Lana 16.12: the left jacket panel was dragged by the left forearm
+  const restR=restMap(riddick), restP=restMap(player); player.userData.restQ=restP;
+  if (!HERO2) player.traverse(o=>{ if (o.isSkinnedMesh){ fixJacketSkin(o); window.__farFix=fixFarArmSkin(o); const CUT=(location.search.match(/[?&]cut=(\d)/)||[])[1]; if (CUT!=='0'&&CUT!=='2') window.__webFix=cutArmWebs(o); if (CUT==='3') window.__stretchFix=cutStretchWebs(o); else if (CUT!=='0') window.__liveWebs=liveStretchWebs(o);   /* Lana 17.12: with relaxed arms the stretch-cut tore holes between sleeve and hem, so it is off by default */ } });   // Lana 16.12: the left jacket panel was dragged by the left forearm
   pMixer=new THREE.AnimationMixer(player.children[0]);
   const own=(g)=>g.animations[0]?{clip:g.animations[0],rest:null}:null;
   const pw=cl.p_walk||own(gm), pi=cl.p_idle, ps=cl.p_sneak;
