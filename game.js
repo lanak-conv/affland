@@ -568,7 +568,7 @@ let player=null, riddick=null, pMixer=null, rMixer=null, pIdle=null, pWalk=null,
 const loader = new THREE.GLTFLoader(); if (window.MeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);   /* compressed GLBs (gltf-transform meshopt + webp), 136 -> 40 MB */
 const loadState = {a:0,b:0,ta:0,tb:0};
 function loadGLB(url,key){ return new Promise((res,rej)=>loader.load(url,res,(e)=>{ loadState[key]=e.loaded; loadState['t'+key]=e.total||0; showLoad(); },rej)); }
-function showLoad(){ const l=loadState.a+loadState.b, tt=loadState.ta+loadState.tb; $('#loadBar').style.width=(tt?Math.min(100,l/tt*100):Math.min(90,l/2e6))+'%'; $('#loadtxt').textContent=`Загружаю персонажей… ${(l/1048576).toFixed(1)}${tt?' / '+(tt/1048576).toFixed(1):''} МБ`; }
+function showLoad(){ const l=loadState.a+loadState.b, tt=loadState.ta+loadState.tb; $('#loadBar').style.width=(tt?Math.min(100,l/tt*100):Math.min(90,l/2e6))+'%'; $('#loadtxt').textContent=`Загружаю персонажей… ${(l/1048576).toFixed(1)}${tt&&tt>l?' / '+(tt/1048576).toFixed(1):''} МБ`; }
 function prepModel(gltf,height){
   // Meshy rigs: bones in cm under a 0.01 armature, so measure the skeleton, not the bind-pose geometry
   const root=gltf.scene; root.updateMatrixWorld(true);
@@ -3237,7 +3237,7 @@ function playFilm(done,src='cutscenes/intro.mp4',SUBS=FILM_SUBS){
   v.onended=fin; v.onerror=fin; $('#filmSkip').onclick=fin; addEventListener('keydown',key,true);
   v.play().then(tick).catch(()=>{ v.muted=true; v.play().then(tick).catch(fin); });
 }
-$('#cont').addEventListener('click',()=>gateOpen(()=>{ const sv=loadSave(); $('#title').classList.add('hide'); $('#titleBg').classList.add('hide'); startGame(); if (sv){ applySave(sv); player.position.set(sv.won?6.5:-6.5,0,sv.won?-1.5:1.5); toast('С возвращением',$('#objT').textContent+'. '+$('#objS').textContent); toastTimer=5; } }));
+$('#cont').addEventListener('click',()=>gateOpen(()=>afterWorld(()=>{ const sv=loadSave(); $('#title').classList.add('hide'); $('#titleBg').classList.add('hide'); startGame(); if (sv){ applySave(sv); player.position.set(sv.won?6.5:-6.5,0,sv.won?-1.5:1.5); toast('С возвращением',$('#objT').textContent+'. '+$('#objS').textContent); toastTimer=5; } })));
 // ---------------- entry gate (face control) + personal promo codes ----------------
 // Leads go to the artifact db: leads/<viewer id> (only the owner/editors read them). Codes: codes/<CODE> {code,taken}; a winner claims one under a short lease.
 const ME=(()=>{ try{ return JSON.parse(localStorage.getItem('affland.player')||'null'); }catch(e){ return null; } })();
@@ -3347,7 +3347,7 @@ function shotIntro(done){
     for (const m of smoke){ m.t+=dt; if (m.t>m.l) continue; m.x+=m.vx; m.y+=m.vy; m.r+=dt*60; const a=0.22*(1-m.t/m.l); const g=x.createRadialGradient(m.x,m.y,0,m.x,m.y,m.r); g.addColorStop(0,`rgba(200,195,185,${a})`); g.addColorStop(1,'rgba(200,195,185,0)'); x.fillStyle=g; x.beginPath(); x.arc(m.x,m.y,m.r,0,6.283); x.fill(); }
     if (t<(RMo?1.3:2.4)) requestAnimationFrame(frame); else { cv.classList.add('hide'); $('#title').classList.remove('broken','shake'); try{ ac&&ac.close(); }catch(e){} done(); } };
   if (RMo){ cracks.forEach(c=>c.t=c.t*0.6); } requestAnimationFrame(frame); }
-$('#play').addEventListener('click',()=>{ gateOpen(()=>shotIntro(()=>{ clearSave(); resetSecretDoor(); $('#title').classList.add('hide'); playFilm(()=>{ $('#titleBg').classList.add('hide'); startGame(); }); })); });
+$('#play').addEventListener('click',()=>{ gateOpen(()=>shotIntro(()=>{ clearSave(); resetSecretDoor(); $('#title').classList.add('hide'); playFilm(()=>afterWorld(()=>{ $('#titleBg').classList.add('hide'); startGame(); })); })); });
 $('#again').addEventListener('click',()=>location.reload());
 
 // ---------------- load characters ----------------
@@ -3368,6 +3368,13 @@ const RTM=+((location.search.match(/[?&]rt=(\d)/)||[])[1]||1);   // QA: retarget
 function bindClip(c,restT){ if(!c) return null; const cc=cleanClip(c.clip,false); return RTM===2?cc:retarget(cc,c.rest,restT,RTM); }
 const anim = {p:{}, r:{}};
 let donTalk=0;
+const WORLD={ok:false};
+function earlyReady(){ $('#loadBar').style.width='100%'; $('#loadtxt').textContent='Готово. Надень наушники.'; $('#play').disabled=false; $('#play').focus();
+  const sv=loadSave(); if (sv){ const b=$('#cont'); b.hidden=false; b.disabled=false; b.textContent=sv.won?(sv.talked?`Продолжить · улик ${sv.clues.filter(Boolean).length}/3`:'Продолжить · после драки'):'Продолжить'; b.focus(); } }
+// run fn once the bar and its people are in; until then a black card with the load count
+function afterWorld(fn){ if (WORLD.ok){ fn(); return; }
+  let w=$('#worldWait'); if (!w){ w=document.createElement('div'); w.id='worldWait'; w.style.cssText='position:fixed;inset:0;z-index:60;background:#000;display:flex;align-items:center;justify-content:center;color:#cfc6b8;font:500 16px Inter,sans-serif;letter-spacing:.04em'; document.body.appendChild(w); }
+  w.hidden=false; const iv=setInterval(()=>{ if (WORLD.ok){ clearInterval(iv); w.hidden=true; fn(); return; } const m=$('#loadtxt').textContent.match(/\d+\/\d+/); const t='Загружаю бар…'; w.textContent=(window.tr?window.tr(t):t)+(m?' '+m[0]:''); },250); }
 async function loadAll(){
   // published build: GLBs live as artifact assets, their urls in assets/models.json
   try{ const r=await fetch('assets/models.json'); if(r.ok){ const m=await r.json(); Object.assign(AMAP,m); if(m.player && !HERO2) ASSET.player.glb=m.player; if(m.player2 && HERO2) ASSET.player.glb=m.player2; if(m.don) ASSET.don.glb=m.don; } }catch(e){}
@@ -3399,8 +3406,10 @@ async function loadAll(){
   emitters.push(emitter(9.4,0.8,-6.3,0xd8d0c8,1.4,0.3,0.3,3.2));
   addInt({pos:riddick.position, r:1.7, label:()=>'Поговорить с Риддиком', on:()=>F.won, act:talkRiddick});
   window.__aff={F,COMBO,startAttack,aStar,navGrid,losClear,cols,KICK,KCUT,safeFall,playerKick,startAmbush,spawnWave,bleed,adrStart,claimPromo,saveLead,gateOpen,shotIntro,BLOOD,pokerFinale,pokerShootout,XS,GUN,DON,wSegF:()=>wSeg,pause,resume,saveGame,loadSave,applySave,SET,wpTarget,talkRiddick,advance,accuse,clueDefs,updObj,winFight,doAct,near:()=>near,adaptRes,touchUI,rotCheck,getPR:()=>PR,B,bouncer,updBouncer,throwCoin,updCoin,updHack,behindCover,COVERS,S,SND,MUS,mixMusic,openBoard,closeBoard,linkClue,say,finish,F,thugs,updFight,playerAttack,playerDodge,player,riddick,anim,tp:(x,z)=>player.position.set(x,0,z),camera,cl:Object.keys(cl).filter(k=>cl[k])};
-  await loadWorld(); window.__aff.npcs=npcs; window.__aff.thugs=thugs; window.__aff.F=F; window.__aff.mxG=mxG; window.__aff.mxBind=mxBind; window.__aff.pB=pB;
-  $('#loadBar').style.width='100%'; $('#loadtxt').textContent='Готово. Надень наушники.'; $('#play').disabled=false; $('#play').focus(); { const sv=loadSave(); if (sv){ const b=$('#cont'); b.hidden=false; b.disabled=false; b.textContent=sv.won?(sv.talked?`Продолжить · улик ${sv.clues.filter(Boolean).length}/3`:'Продолжить · после драки'):'Продолжить'; b.focus(); } }
+  earlyReady();   // 18.12 speed: Play no longer waits for the 28 crowd models (~24 MB): they load during the gate/intro film
+  { const sw=+((location.search.match(/[?&]sw=(\d+)/)||[])[1]||0); if (sw) await new Promise(r=>setTimeout(r,sw)); }   // QA: ?sw=ms delays the crowd load
+  await loadWorld(); WORLD.ok=true; window.__aff.npcs=npcs; window.__aff.thugs=thugs; window.__aff.F=F; window.__aff.mxG=mxG; window.__aff.mxBind=mxBind; window.__aff.pB=pB;
+  if (S.phase!=='title') return; $('#loadBar').style.width='100%'; $('#loadtxt').textContent='Готово. Надень наушники.'; $('#play').disabled=false; $('#play').focus(); { const sv=loadSave(); if (sv){ const b=$('#cont'); b.hidden=false; b.disabled=false; b.textContent=sv.won?(sv.talked?`Продолжить · улик ${sv.clues.filter(Boolean).length}/3`:'Продолжить · после драки'):'Продолжить'; b.focus(); } }
 }
 // the Don wears his hair pulled back into a small bun: add it to the head bone
 function addHairBun(){

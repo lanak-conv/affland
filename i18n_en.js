@@ -135,6 +135,7 @@ window.I18N_EN={
 "Забрать промокод": "Claim promo code",
 "Загляни за книжный шкаф у дартса: там покерный турнир, приз — промокод −5% на Варшаву.": "Look behind the bookcase by the darts: there's a poker tournament, the prize is a 5% off promo code for Warsaw.",
 "Загружаю людей и анимации… {}/{}": "Loading people and animations… {}/{}",
+"Загружаю бар…": "Loading the bar…",
 "Заказать трек в джукбоксе": "Request a track on the jukebox",
 "Закрытый покер-рум.": "Private poker room.",
 "Закрытый стол · техасский холдем": "Private table · Texas hold'em",
