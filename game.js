@@ -590,19 +590,30 @@ function cleanClip(clip,borrowed){
 // heroine v2 has open flat hands and no finger bones: curl the fingers into a loose fist in bind space, once at load.
 // Hand bone: +Y to the fingertips, palm on the sign*X side. Verts past the knuckle line wrap along an arc toward the palm.
 function makeFists(sm,sign,amt){ const sk=sm.skeleton, g=sm.geometry, P=g.attributes.position, N=g.attributes.normal, SI=g.attributes.skinIndex, SW=g.attributes.skinWeight;
+  // morph targets instead of baking (Lana 18.12: fists clenched even at rest looked wrong): per hand [relaxed curl, tight fist]; influences set each frame in the pose code
   const v=new THREE.Vector3(), n=new THREE.Vector3(), q=new THREE.Quaternion(), Z=new THREE.Vector3(0,0,1); let moved=0;
+  const tg=[], tn=[], names=[];
   for (const [nm,sg] of [['LeftHand',sign.L],['RightHand',sign.R]]){ const bi=sk.bones.findIndex(b=>b.name===nm); if (bi<0) continue;
     const inv=sk.boneInverses[bi], bind=inv.clone().invert(), rotB=new THREE.Quaternion().setFromRotationMatrix(bind), rotI=rotB.clone().invert();
     let ymax=0; const idx=[];
     for (let i=0;i<P.count;i++){ const ids=[SI.getX(i),SI.getY(i),SI.getZ(i),SI.getW(i)], ws=[SW.getX(i),SW.getY(i),SW.getZ(i),SW.getW(i)]; let w=0; for (let j=0;j<4;j++) if (ids[j]===bi) w+=ws[j]; if (w<0.6) continue;
       v.fromBufferAttribute(P,i).applyMatrix4(inv); idx.push(i); if (v.y>ymax) ymax=v.y; }
-    const yK=ymax*0.5, L=ymax-yK, r=L/(Math.PI*0.85*amt);
-    for (const i of idx){ v.fromBufferAttribute(P,i).applyMatrix4(inv); const d=v.y-yK; if (d<=0) continue;
-      const phi=d/r, x=v.x*sg, rr=r+x;   // palm side is −x after the sign flip
-      v.x=sg*(-r+rr*Math.cos(phi)); v.y=yK+rr*Math.sin(phi); v.applyMatrix4(bind); P.setXYZ(i,v.x,v.y,v.z);
-      if (N){ n.fromBufferAttribute(N,i).applyQuaternion(rotI); q.setFromAxisAngle(Z,phi*sg); n.applyQuaternion(q).applyQuaternion(rotB); N.setXYZ(i,n.x,n.y,n.z); }
-      moved++; } }
-  P.needsUpdate=true; if (N) N.needsUpdate=true; g.computeBoundingSphere(); return moved; }
+    for (const [kind,a] of [['relax',0.3*amt],['fist',amt]]){ const yK=ymax*(kind==='relax'?0.42:0.5), L=ymax-yK, r=L/(Math.PI*0.85*a);
+      const dp=new Float32Array(P.count*3), dn=new Float32Array(P.count*3);
+      for (const i of idx){ v.fromBufferAttribute(P,i).applyMatrix4(inv); const d=v.y-yK; if (d<=0) continue;
+        const phi=d/r, x=v.x*sg, rr=r+x;   // palm side is −x after the sign flip
+        v.x=sg*(-r+rr*Math.cos(phi)); v.y=yK+rr*Math.sin(phi); v.applyMatrix4(bind);
+        dp[i*3]=v.x-P.getX(i); dp[i*3+1]=v.y-P.getY(i); dp[i*3+2]=v.z-P.getZ(i);
+        if (N){ n.fromBufferAttribute(N,i).applyQuaternion(rotI); q.setFromAxisAngle(Z,phi*sg); n.applyQuaternion(q).applyQuaternion(rotB); dn[i*3]=n.x-N.getX(i); dn[i*3+1]=n.y-N.getY(i); dn[i*3+2]=n.z-N.getZ(i); }
+        if (kind==='fist') moved++; }
+      tg.push(new THREE.BufferAttribute(dp,3)); tn.push(new THREE.BufferAttribute(dn,3)); names.push(nm[0]+kind); } }
+  if (!tg.length) return 0;
+  g.morphAttributes.position=tg; if (N) g.morphAttributes.normal=tn; g.morphTargetsRelative=true; sm.updateMorphTargets();
+  sm.userData.fistIdx={}; names.forEach((k,i)=>{ sm.userData.fistIdx[k]=i; sm.morphTargetInfluences[i]=k.endsWith('relax')?1:0; });
+  sm.frustumCulled=false; window.__fistMesh=sm; return moved; }
+// per-hand clench 0 = relaxed, 1 = tight fist
+function setFists(l,r){ const sm=window.__fistMesh; if (!sm||!sm.morphTargetInfluences) return; const I=sm.userData.fistIdx, M=sm.morphTargetInfluences;
+  for (const [h,c] of [['L',l],['R',r]]){ if (I[h+'fist']===undefined) continue; M[I[h+'fist']]+=(c-M[I[h+'fist']])*0.3; M[I[h+'relax']]=1-M[I[h+'fist']]; } }
 function restMap(root){ const m={}; root.traverse(o=>{ if(o.isBone) m[o.name]=o.quaternion.clone(); }); return m; }
 // retarget a clip between Meshy rigs with the same bone names but different rest rotations
 function retarget(clip,restS,restT,mode){
@@ -2159,6 +2170,7 @@ function playerAttackPose(){
         const wq=hb.getWorldQuaternion(new THREE.Quaternion()), ay=new V3(0,1,0).applyQuaternion(wq), palm=new V3(-1,0,0).applyQuaternion(wq), hp=hb.getWorldPosition(new V3());
         const d=hipW.sub(hp); d.y=0; d.addScaledVector(ay,-d.dot(ay)); if (d.lengthSq()<1e-6){ hipW.copy(pB.hips.getWorldPosition(new V3())); continue; } d.normalize();
         const a=Math.atan2(new V3().crossVectors(palm,d).dot(ay),palm.dot(d)); hb.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),a*tw*0.9)); hipW.copy(pB.hips.getWorldPosition(new V3())); } } }   // back a little straighter: the clips slouch her
+  if (HERO2){ const st=(F.atk>0&&F.atkKind!=='kick')?1:0, gk=GUN.k||0; setFists(Math.max(g,st,gk), Math.max(g,st,gk,F.bottle?1:0)); }
   // the idle clip swings her hips/shoulders ±40–80° around the vertical; square the torso to her facing (fully in a fight, mostly at rest)
   if (!pB.lsh){ pB.lsh=findBone(player,/^LeftArm$/); pB.rsh=findBone(player,/^RightArm$/); pB.low=findBone(player,/^Spine02$/); }
   { const iw=anim.p&&anim.p.idle?anim.p.idle.getEffectiveWeight():0, kq=Math.max(g,0.75*iw);
