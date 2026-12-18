@@ -957,15 +957,20 @@ const pinchEnd=e=>pinch.delete(e.pointerId); canvas.addEventListener('pointerup'
 let rotDismissed=false;
 function rotCheck(){ const show=TOUCH && !rotDismissed && innerHeight>innerWidth*1.1 && S.phase==='play'; $('#rotate').classList.toggle('hide',!show); }
 $('#rotOk').addEventListener('click',()=>{ rotDismissed=true; rotCheck(); });
-async function goFull(){ try{ const d=document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) await d.requestFullscreen({navigationUI:'hide'}); else if (d.webkitRequestFullscreen) d.webkitRequestFullscreen(); if (screen.orientation&&screen.orientation.lock) await screen.orientation.lock('landscape'); }catch(e){} }
+// fullscreen in ANY orientation (no landscape lock: portrait stays portrait, rotating keeps fullscreen)
+let fsUserExit=false;
+async function goFull(){ fsUserExit=false; try{ const d=document.documentElement; if (document.fullscreenElement||document.webkitFullscreenElement) return; if (d.requestFullscreen) await d.requestFullscreen({navigationUI:'hide'}); else if (d.webkitRequestFullscreen) d.webkitRequestFullscreen(); if (screen.orientation&&screen.orientation.unlock) try{ screen.orientation.unlock(); }catch(e){} }catch(e){} }
 // one corner button: ← in fullscreen / home-screen app (leave = exit fullscreen + pause), ⛶ to go back in
 const STANDALONE=(window.matchMedia&&matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches)||navigator.standalone===true;
 const FS_OK=!!(document.fullscreenEnabled||document.webkitFullscreenEnabled);
 const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function fsUI(){ const b=$('#bFull'), full=isFull()||STANDALONE; b.textContent=full?'←':'⛶'; b.setAttribute('aria-label',full?'Выйти':'Во весь экран'); b.style.display=(full||FS_OK)?'':'none'; }
-$('#bFull').addEventListener('click',e=>{ e.stopPropagation(); if (isFull()){ (document.exitFullscreen?document.exitFullscreen():document.webkitExitFullscreen&&document.webkitExitFullscreen()); pause(); } else if (STANDALONE) pause(); else goFull(); });
+$('#bFull').addEventListener('click',e=>{ e.stopPropagation(); if (isFull()){ fsUserExit=true; (document.exitFullscreen?document.exitFullscreen():document.webkitExitFullscreen&&document.webkitExitFullscreen()); pause(); } else if (STANDALONE) pause(); else goFull(); });
 ['fullscreenchange','webkitfullscreenchange'].forEach(ev=>document.addEventListener(ev,()=>{ fsUI(); if (!isFull() && TOUCH && S.phase==='play') pause(); }));
 fsUI();
+// first tap anywhere on a phone (title screen included) → fullscreen at once; any later tap brings it back unless the player left with ←
+if (TOUCH && FS_OK && !STANDALONE){ const autoFs=e=>{ if (fsUserExit || isFull() || (e.target&&e.target.closest&&e.target.closest('#bFull'))) return; goFull(); };
+  ['touchend','click'].forEach(ev=>document.addEventListener(ev,autoFs,{capture:true,passive:true})); }
 if (TOUCH && /iP(hone|od)/.test(navigator.userAgent) && !STANDALONE){ const h=document.getElementById('iosFull'); if (h) h.classList.remove('hide'); }
 // context: which buttons matter right now
 function touchUI(){ if (!TOUCH) return; const tb=$('#tbtn'), fight=F.started&&!F.won;
