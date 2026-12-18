@@ -592,12 +592,19 @@ function cleanClip(clip,borrowed){
 function makeFists(sm,sign,amt){ const sk=sm.skeleton, g=sm.geometry, P=g.attributes.position, N=g.attributes.normal, SI=g.attributes.skinIndex, SW=g.attributes.skinWeight;
   // morph targets instead of baking (Lana 18.12: fists clenched even at rest looked wrong): per hand [relaxed curl, tight fist]; influences set each frame in the pose code
   const v=new THREE.Vector3(), n=new THREE.Vector3(), q=new THREE.Quaternion(), Z=new THREE.Vector3(0,0,1); let moved=0;
-  const tg=[], tn=[], names=[];
+  const tg=[], tn=[], names=[], nail=new Float32Array(P.count);
   for (const [nm,sg] of [['LeftHand',sign.L],['RightHand',sign.R]]){ const bi=sk.bones.findIndex(b=>b.name===nm); if (bi<0) continue;
     const inv=sk.boneInverses[bi], bind=inv.clone().invert(), rotB=new THREE.Quaternion().setFromRotationMatrix(bind), rotI=rotB.clone().invert();
-    let ymax=0; const idx=[];
+    let ymax=0; const idx=[], wv=[];
     for (let i=0;i<P.count;i++){ const ids=[SI.getX(i),SI.getY(i),SI.getZ(i),SI.getW(i)], ws=[SW.getX(i),SW.getY(i),SW.getZ(i),SW.getW(i)]; let w=0; for (let j=0;j<4;j++) if (ids[j]===bi) w+=ws[j]; if (w<0.6) continue;
-      v.fromBufferAttribute(P,i).applyMatrix4(inv); idx.push(i); if (v.y>ymax) ymax=v.y; }
+      v.fromBufferAttribute(P,i).applyMatrix4(inv); idx.push(i); wv.push(w); if (v.y>ymax) ymax=v.y; }
+    // feminine hand (Lana 18.12: hands looked male): narrower palm, slimmer fingers, in hand-bone space about the bone axis; blended by the hand weight so the wrist seam stays smooth
+    const SL=window.__handSlim||[0.8,0.72];
+    idx.forEach((i,k)=>{ v.fromBufferAttribute(P,i).applyMatrix4(inv); const t=THREE.MathUtils.smoothstep(v.y/ymax,0.35,0.6), f=1-(1-(SL[0]+(SL[1]-SL[0])*t))*Math.min(1,(wv[k]-0.6)/0.3+0.4);
+      v.x*=f; v.z*=f; v.applyMatrix4(bind); P.setXYZ(i,v.x,v.y,v.z); });
+    // nails: back of the hand (+x after the sign flip), last ~13% of the length
+    { let xmn=1e9,xmx=-1e9; const tip=[]; for (const i of idx){ v.fromBufferAttribute(P,i).applyMatrix4(inv); if (v.y>ymax*0.83){ const x=v.x*sg; tip.push([i,x,v.y]); xmn=Math.min(xmn,x); xmx=Math.max(xmx,x); } }
+      for (const [i,x,y] of tip){ nail[i]=THREE.MathUtils.smoothstep(y/ymax,0.83,0.875)*THREE.MathUtils.smoothstep((x-xmn)/(xmx-xmn+1e-9),0.45,0.62); } }
     for (const [kind,a] of [['relax',0.3*amt],['fist',amt]]){ const yK=ymax*(kind==='relax'?0.42:0.5), L=ymax-yK, r=L/(Math.PI*0.85*a);
       const dp=new Float32Array(P.count*3), dn=new Float32Array(P.count*3);
       for (const i of idx){ v.fromBufferAttribute(P,i).applyMatrix4(inv); const d=v.y-yK; if (d<=0) continue;
@@ -608,6 +615,13 @@ function makeFists(sm,sign,amt){ const sk=sm.skeleton, g=sm.geometry, P=g.attrib
         if (kind==='fist') moved++; }
       tg.push(new THREE.BufferAttribute(dp,3)); tn.push(new THREE.BufferAttribute(dn,3)); names.push(nm[0]+kind); } }
   if (!tg.length) return 0;
+  g.setAttribute('nail',new THREE.BufferAttribute(nail,1));
+  const mats=Array.isArray(sm.material)?sm.material:[sm.material];
+  for (const m of mats){ const prev=m.onBeforeCompile; m.onBeforeCompile=(sh,r)=>{ if (prev) prev(sh,r);
+      sh.vertexShader='attribute float nail;\nvarying float vNail;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n  vNail=nail;');
+      sh.fragmentShader='varying float vNail;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.30,0.015,0.035),vNail*0.92);')
+        .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n  roughnessFactor=mix(roughnessFactor,0.25,vNail);'); };
+    m.customProgramCacheKey=()=>'heroNails'; m.needsUpdate=true; }
   g.morphAttributes.position=tg; if (N) g.morphAttributes.normal=tn; g.morphTargetsRelative=true; sm.updateMorphTargets();
   sm.userData.fistIdx={}; names.forEach((k,i)=>{ sm.userData.fistIdx[k]=i; sm.morphTargetInfluences[i]=k.endsWith('relax')?1:0; });
   sm.frustumCulled=false; window.__fistMesh=sm; return moved; }
